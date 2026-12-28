@@ -1,13 +1,37 @@
 # RX75 Pro Web Studio
 
-Web mandiri untuk melihat pratinjau efek LED dan mengelola pengaturan keyboard RX75 Pro.
+Aplikasi keyboard RX75 Pro dengan **Preact** dan **Vite**. Source komponen, pratinjau LED, pengaturan lokal, dan CSS berada di `src/`.
 
-## Menjalankan
+## Pengembangan
 
-Buka `index.html` untuk mencoba pratinjau. Untuk koneksi WebHID, sajikan halaman melalui HTTPS atau localhost menggunakan Chrome atau Edge desktop. Pilih **Hubungkan keyboard**, lalu pilih perangkat yang sesuai.
+Gunakan Node.js 24 dan pnpm 11.
 
-Pengaturan perangkat dan kesesuaian animasi dengan keyboard fisik masih memerlukan pengujian pada perangkat. Efek kreatif hanya tersedia di pratinjau browser.
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
 
-## GitHub Pages
+Buka alamat localhost yang ditampilkan Vite. Untuk membangun dan memeriksa hasilnya
 
-Aktifkan GitHub Pages dari **Settings → Pages**, pilih **Deploy from a branch**, lalu pilih `main` dan `/ (root)`.
+```sh
+pnpm test
+pnpm build
+pnpm preview
+```
+
+Hasil build berada di `dist/`. Sajikan isi direktori tersebut melalui hosting HTTPS. WebHID memerlukan browser desktop yang mendukungnya, seperti Chrome atau Edge, dan izin perangkat. Pengaturan fisik serta kesesuaian efek masih perlu diuji pada keyboard.
+
+## Struktur
+
+- `src/app.js` mengatur antarmuka dan alur aplikasi.
+- `src/led-preview.js` menampilkan pratinjau LED.
+- `src/studio-tools.js` mengelola profil, macro, dan pengaturan lokal.
+- `src/rx-protocol.js` memuat adapter perangkat yang sudah digunakan proyek.
+- `src/styles.css` berisi gaya antarmuka.
+- `tests/` berisi pengujian interaksi Preact.
+
+## Hosting
+
+Untuk GitHub Pages, gunakan hasil `pnpm build` sebagai artefak publikasi. Source `index.html` adalah entry Vite dan memerlukan proses build untuk hosting statis.
+
+Lisensi adapter tercantum di `LICENSE-OpenKey.txt`.
