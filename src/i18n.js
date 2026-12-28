@@ -1,6 +1,11 @@
 import { h as preactH } from 'preact';
 
  const en={
+  'Uji layer lokal':'Test local layer','Fokus di sini untuk menguji layer lokal. Tab untuk keluar.':'Focus here to test the local layer. Press Tab to leave.',
+  'Terapkan lampu profil ke keyboard':'Apply profile lighting to keyboard',
+  'Muat layer terbaca':'Load read layer','Impor layer JSON':'Import layer JSON','Ekspor layer kerja':'Export layer draft',
+  'Konversi layer kerja mengikuti format referensi BY Tech dan belum terverifikasi pada RX75. Ekspor tidak menulis ke keyboard.':
+    'Layer conversion uses the BY Tech reference format and is unverified on RX75. Export does not write to the keyboard.',
   'Pola RX ET / Cartoon':'RX ET / Cartoon patterns','Kombinasi tombol':'Key combination',
   'Folder utama':'Root folder','Nama folder':'Folder name','Buat folder / subfolder':'Create folder / subfolder',
   'Hapus folder':'Delete folder','Folder ':'Folder ','Pengulangan ':'Repeat ',

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { RxI18n } from './i18n.js';
 import { RX_KEYS } from './keyboard-keys.js';
+import { validLayer, decodeLayer, prepareLayer, slotForCode } from './keymap-workspace.js';
 const { h } = RxI18n;
 
  
@@ -29,6 +30,13 @@ const { h } = RxI18n;
   ArrowRight:'Panah kanan',ShiftLeft:'Shift kiri',ShiftRight:'Shift kanan',ControlLeft:'Ctrl kiri',
   ControlRight:'Ctrl kanan',AltLeft:'Alt kiri',AltRight:'Alt kanan',Disable:'Nonaktifkan tombol'}[k]||
   k.replace(/^Key(?=[A-Z]$)/,'').replace(/^Digit(?=\d$)/,''));
+ function describeAction(value,profile){
+  if(!value||value==='default')return '';
+  if(value.startsWith('macro:'))return profile.macros.find(m=>m.id===value.slice(6))?.name||'Macro';
+  if(value.startsWith('combo:'))return value.slice(6).split('+').map(friendly).join(' + ');
+  if(value.startsWith('command:'))return commands[value.slice(8)]||value;
+  return friendly(value);
+ }
  const validLight=c=>c&&([0,...Array.from({length:18},(_,i)=>i+1),101,102,103,104,
   ...Array.from({length:10},(_,i)=>201+i)].includes(c.id))&&
   [c.brightness,c.speed].every(n=>Number.isInteger(n)&&n>=0&&n<=4)&&typeof c.cycle==='boolean'&&validColor(c.color);
@@ -39,7 +47,7 @@ const { h } = RxI18n;
   return {...c,keyColors,direction:['right','left','up','down'].includes(c.direction)?c.direction:'right'};
  }
  function makeProfile(name='Profil 1'){
-  return {id:uid(),name,lighting:{...defaultLight},layers:[{},{},{}],macros:[],macroFolders:[],groups:[],
+  return {id:uid(),name,lighting:{...defaultLight},layers:[{},{},{}],layerBackups:[null,null,null],macros:[],macroFolders:[],groups:[],
    power:{sleep:180,debounce:2,winLock:false},keyColors:{}};
  }
  function cleanProfile(p){
@@ -64,6 +72,7 @@ const { h } = RxI18n;
     if(/^\d+$/.test(k)&&+k<126&&validAction(v)&&(!v.startsWith('macro:')||macroIds.has(v.slice(6))))layer[k]=v;
    return layer;
   });
+  out.layerBackups=[0,1,2].map(i=>validLayer(p.layerBackups?.[i])?[...p.layerBackups[i]]:null);
   out.groups=(Array.isArray(p.groups)?p.groups:[]).slice(0,50).filter(g=>g&&validColor(g.color)).map(g=>({
    name:String(g.name||'Grup').slice(0,60),color:g.color,
    slots:[...new Set((Array.isArray(g.slots)?g.slots:[]).filter(n=>Number.isInteger(n)&&n>=0&&n<126))]
@@ -98,17 +107,19 @@ const { h } = RxI18n;
   items.map(([v,label])=>h('option',{key:v,value:v},label)));
  const note=s=>h('p',{class:'notice'},s);
  function Tools({section,ws,config,onLight,selected:slot,onSelected:setSlot,paintSlots,onPaintSlots,
-  onReadKeys,onExportKeys,keyRead,readingKeys,onReadColors,onSaveColors,onReadPower,onSavePower,deviceInfo,connected}){
+  onReadKeys,onExportKeys,keyRead,readingKeys,onReadColors,onSaveColors,onReadPower,onSavePower,deviceInfo,connected,onLayerChange,onApplyLighting}){
   const {data,setData,active:p,patch}=ws;
   const [layer,setLayer]=useState(0),[action,setAction]=useState('default');
   const [combo,setCombo]=useState(false),[mods,setMods]=useState([]),[comboKey,setComboKey]=useState('KeyA');
+  const [testHistory,setTestHistory]=useState([]);
   const [actionFilter,setActionFilter]=useState('');
   const [label,setLabel]=useState(''),[error,setError]=useState(''),[macroId,setMacroId]=useState('');
   const [folder,setFolder]=useState(''),[folderName,setFolderName]=useState('');
   const [recording,setRecording]=useState(false);
   const [playing,setPlaying]=useState(false),[step,setStep]=useState('');
+  const [playState,setPlayState]=useState(null);
   const [paintColor,setPaintColor]=useState('#ff5017'),[groupName,setGroupName]=useState('');
-  const last=useRef(0),file=useRef(null),macroFile=useRef(null),timer=useRef(null);
+  const last=useRef(0),pointer=useRef(null),file=useRef(null),macroFile=useRef(null),layerFile=useRef(null),timer=useRef(null);
   useEffect(()=>()=>clearTimeout(timer.current),[]);
   useEffect(()=>{setRecording(false);setError('')},[section]);
   useEffect(()=>{
@@ -162,6 +173,30 @@ const { h } = RxI18n;
    const value=combo&&mods.length?'combo:'+ [...mods,comboKey].join('+'):action;
    patch(q=>{if(value==='default')delete q.layers[layer][slot];else q.layers[layer][slot]=value;return q});
   }
+  function loadLayer(raw){
+   if(!validLayer(raw)){setError('Format layer belum dikenal.');return}
+   if(Object.keys(p.layers[layer]).length&&!confirm('Ganti edit layer lokal dengan cadangan ini?'))return;
+   const {actions,unknown}=decodeLayer(raw,RX_KEYS.map(k=>k.slot));
+   patch(q=>{q.layers[layer]=actions;q.layerBackups??=[null,null,null];q.layerBackups[layer]=[...raw];return q});
+   setError(unknown?unknown+' tombol belum dikenali. Byte aslinya tetap disimpan.':'Layer dimuat ke profil lokal.');
+  }
+  async function importLayer(e){
+   const f=e.currentTarget.files?.[0];if(!f)return;
+   try{
+    if(f.size>100000)throw Error('Berkas terlalu besar');
+    const data=JSON.parse(await f.text());
+    if(data.schema!=='rx-key-layer/1'||data.layer!==layer)throw Error('Pilih berkas untuk layer yang sedang aktif.');
+    loadLayer(data.bytes);
+   }catch(e){setError(e.message)}finally{if(layerFile.current)layerFile.current.value=''}
+  }
+  function exportLayerDraft(){
+   try{
+    const {bytes,unsupported}=prepareLayer(p.layerBackups?.[layer],p.layers[layer]);
+    if(unsupported.length)throw Error('Ada fungsi yang belum dapat dikonversi pada slot '+unsupported.join(', ')+'.');
+    download({schema:'rx-key-layer/1',layer,bytes},'rx-layer-'+layer+'-draft.json');
+    setError('Layer kerja diekspor sebagai JSON.');
+   }catch(e){setError(e.message)}
+  }
   function addMacro(){
    const name=label.trim();if(!name)return;
    if(p.macros.length>=100){setError('Batas macro lokal tercapai.');return}
@@ -205,17 +240,33 @@ const { h } = RxI18n;
    const now=performance.now(),delay=last.current?Math.min(60000,Math.round(now-last.current)):0;last.current=now;
    editMacro(m=>{if(m.events.length<512)m.events.push({code:e.code,action:kind,delay})});
   }
-  function stopPreview(){clearTimeout(timer.current);setPlaying(false);setStep('')}
+  function recordPointer(e,kind){
+   if(!recording||!macro)return;
+   const buttons=['MouseLeft','MouseMiddle','MouseRight','MouseBack','MouseForward'];
+   if(kind==='move'&&!e.buttons)return;
+   const now=performance.now();if(kind==='move'&&pointer.current&&now-pointer.current.time<16)return;
+   const previous=pointer.current;pointer.current={x:e.clientX,y:e.clientY,time:now};
+   const code=kind==='move'?'MouseMove':buttons[e.button];if(!code)return;
+   if(kind==='down'){e.currentTarget.focus();e.currentTarget.setPointerCapture?.(e.pointerId)}
+   const delay=last.current?Math.min(60000,Math.round(now-last.current)):0;last.current=now;
+   const event={code,action:kind,delay,...(kind==='move'?{x:Math.round(e.clientX-(previous?.x??e.clientX)),y:Math.round(e.clientY-(previous?.y??e.clientY))}:{})};
+   editMacro(m=>{if(m.events.length<512)m.events.push(event)});
+  }
+  function stopPreview(){clearTimeout(timer.current);setPlaying(false);setStep('');setPlayState(null)}
   function previewMacro(){
    if(!macro?.events.length)return;
    if(playing){stopPreview();return}
    setRecording(false);setPlaying(true);
-   const events=clone(macro.events),cycles=macro.repeat==='count'||!macro.repeat?macro.cycles:1;let i=0,cycle=0;
+   const events=clone(macro.events),cycles=macro.repeat==='count'||!macro.repeat?macro.cycles:1;
+   let i=0,cycle=0,x=0,y=0;const held=new Set();setPlayState(null);
    function advance(){
     if(cycle>=cycles){setPlaying(false);return}
     const ev=events[i];
     timer.current=setTimeout(()=>{
-     setStep(ev.code+' · '+(ev.action==='down'?'Tekan':'Lepas')+' · '+(cycle+1)+'/'+cycles);
+     if(ev.action==='move'){x+=ev.x||0;y+=ev.y||0}
+     else if(ev.action==='down')held.add(ev.code);else held.delete(ev.code);
+     setPlayState({index:i,held:[...held],x,y});
+     setStep(ev.code+' · '+(ev.action==='move'?'Gerak mouse':ev.action==='down'?'Tekan':'Lepas')+' · '+(cycle+1)+'/'+cycles);
      if(++i>=events.length){i=0;cycle++}advance();
     },ev.delay);
    }
@@ -255,9 +306,23 @@ const { h } = RxI18n;
    return h('section',{class:'panel'},
    h('h2',{},'Tombol dan layer'),note('Editor profil lokal. Pilih tombol pada gambar keyboard.'),
    h('div',{class:'actions wrap'},btn('Baca layer perangkat',()=>onReadKeys(layer),{disabled:!connected||readingKeys}),
-    btn('Ekspor cadangan layer',()=>onExportKeys(layer),{disabled:!keyRead[layer]})),
-   h('div',{class:'actions wrap'},['Default','FN1','FN2'].map((n,i)=>btn(n,()=>{setLayer(i);setSlot(null)},
+    btn('Ekspor cadangan layer',()=>onExportKeys(layer),{disabled:!keyRead[layer]}),
+    btn('Muat layer terbaca',()=>loadLayer(keyRead[layer]),{disabled:!validLayer(keyRead[layer])}),
+    btn('Impor layer JSON',()=>layerFile.current?.click()),
+    btn('Ekspor layer kerja',exportLayerDraft,{disabled:!validLayer(p.layerBackups?.[layer])}),
+    h('input',{ref:layerFile,type:'file',accept:'.json,application/json',hidden:true,onChange:importLayer})),
+   error&&h('p',{class:'notice',role:'status'},error),
+   note('Konversi layer kerja mengikuti format referensi BY Tech dan belum terverifikasi pada RX75. Ekspor tidak menulis ke keyboard.'),
+   h('div',{class:'actions wrap'},['Default','FN1','FN2'].map((n,i)=>btn(n,()=>{setLayer(i);onLayerChange?.(i);setSlot(null)},
     {class:i===layer?'selected':''}))),
+   h('div',{class:'recordpad',tabIndex:0,role:'group','aria-label':'Uji layer lokal',onKeyDown:e=>{
+    if(e.code==='Tab')return;
+    const at=slotForCode(e.code,RX_KEYS);if(at===undefined)return;
+    e.preventDefault();if(e.repeat)return;
+    const action=p.layers[layer][at],name=RX_KEYS.find(k=>k.slot===at)?.name||e.code;
+    setTestHistory(h=>[name+' → '+(describeAction(action,p)||'Fungsi bawaan'),...h].slice(0,8));
+   }},'Fokus di sini untuk menguji layer lokal. Tab untuk keluar.'),
+   testHistory.length>0&&h('div',{class:'mapping-list'},testHistory.map((line,i)=>h('div',{key:i},line))),
    h('p',{},slot===null?'Belum ada tombol dipilih.':'Tombol: '+(RX_KEYS.find(k=>k.slot===slot)?.name||slot)),
    slot!==null&&keyRead[layer]&&note('Byte perangkat: '+keyRead[layer].slice(slot*4,slot*4+4).map(n=>n.toString(16).padStart(2,'0')).join(' ')),
    h('div',{class:'actions wrap'},
@@ -301,9 +366,12 @@ const { h } = RxI18n;
     btn(recording?'Berhenti merekam':'Rekam tombol',()=>{stopPreview();setRecording(!recording);last.current=0}),
     btn(playing?'Hentikan pratinjau':'Pratinjau macro',previewMacro,{disabled:!macro.events.length}),
     step&&h('p',{role:'status'},step),
-    h('div',{class:'recordpad',tabIndex:0,onKeyDown:e=>recordEvent(e,'down'),onKeyUp:e=>recordEvent(e,'up')},
-     recording?'Fokus di sini lalu tekan tombol untuk merekam.':'Area rekaman tombol'),
-    macro.events.map((ev,i)=>h('div',{class:'eventrow',key:i},
+    playState&&h('p',{class:'notice'},'Tombol ditahan: '+(playState.held.join(', ')||'—')+' · Mouse '+playState.x+', '+playState.y),
+    h('div',{class:'recordpad',tabIndex:0,onKeyDown:e=>recordEvent(e,'down'),onKeyUp:e=>recordEvent(e,'up'),
+     onPointerDown:e=>recordPointer(e,'down'),onPointerUp:e=>recordPointer(e,'up'),onPointerMove:e=>recordPointer(e,'move'),
+     onContextMenu:e=>{if(recording)e.preventDefault()}},
+     recording?'Fokus di sini lalu tekan tombol atau gerakkan mouse sambil menekan.':'Area rekaman tombol'),
+    macro.events.map((ev,i)=>h('div',{class:'eventrow '+(playState?.index===i?'selected':''),key:i},
      ev.action==='move'?['x','y'].map(axis=>h('label',{key:axis},axis,h('input',{type:'number',min:-32767,max:32767,
       value:ev[axis]||0,onInput:e=>{const n=Math.max(-32767,Math.min(32767,Math.trunc(+e.currentTarget.value||0)));editMacro(m=>m.events[i][axis]=n)}}))):
       select(ev.code,v=>editMacro(m=>m.events[i].code=v),keyCodes.map(k=>[k,k])),
@@ -324,6 +392,8 @@ const { h } = RxI18n;
     btn('Ganti nama',()=>{if(label.trim()){change('name',label.trim().slice(0,60));setLabel('')}}),
     btn('Hapus',removeProfile,{disabled:data.profiles.length<2})),
    btn('Simpan pratinjau ke profil',()=>change('lighting',cleanLight(config))),
+   btn('Terapkan lampu profil ke keyboard',()=>onApplyLighting(p.lighting),
+    {class:'primary',disabled:!connected||p.lighting.id<0||p.lighting.id>18}),
    h('div',{class:'actions wrap'},btn('Ekspor profil',()=>download({schema,profile:{...p,lighting:cleanLight(config)}},'rx-profile.json')),
     btn('Ekspor semua',()=>download(data,'rx-workspace.json')),btn('Impor JSON',()=>file.current?.click()),
     h('input',{ref:file,type:'file',accept:'.json,application/json',hidden:true,onChange:importFile})),
@@ -357,4 +427,4 @@ const { h } = RxI18n;
    note('Reset pabrik perangkat belum tersedia melalui jalur ini.'));
   return null;
  }
- export const RxStudio={useWorkspace,Tools,cleanLight};
+ export const RxStudio={useWorkspace,Tools,cleanLight,describeAction};

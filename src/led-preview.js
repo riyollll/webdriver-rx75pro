@@ -117,15 +117,16 @@ import rxTemplates from './rx-templates.json' with { type: 'json' };
  const captions={Backspace:'← Backspace',Enter:'↵ Enter',LShift:'⇧ Shift',RShift:'⇧ Shift',
   LCtrl:'Ctrl',RCtrl:'Ctrl',LWin:'Win',LAlt:'Alt',FN:'Fn',Space:'',
   Up:'↑',Down:'↓',Left:'←',Right:'→',CapsLock:'Caps Lock',Insert:'Ins',Delete:'Del'};
- function KeyboardArt({legends=false}){
+ function KeyboardArt({legends=false,labels={}}){
   if(legends)return h('svg',{class:'keyboard-legends',viewBox:'0 0 638 272','aria-hidden':'true'},
    RX_KEYS.map(k=>{
-    const cx=k.x+k.w/2,dual=shifted[k.name],label=captions[k.name]??k.name;
+    const cx=k.x+k.w/2,dual=labels[k.slot]?null:shifted[k.name],label=labels[k.slot]??captions[k.name]??k.name;
     const text=(s,y,size)=>h('text',{x:cx,y,'font-size':size,'text-anchor':'middle',
      'dominant-baseline':'middle',fill:'#d8dce1',stroke:'#121417','stroke-width':.45,
      'paint-order':'stroke','font-family':'Segoe UI, Arial, sans-serif','font-weight':600},s);
     return h('g',{key:k.slot},dual&&k.y>=70&&k.y<100?
-     [text(dual,k.y+9,7.3),text(label,k.y+20,8.5)]:text(label,k.y+k.h/2, label.length>5?7.4:9));
+     [text(dual,k.y+9,7.3),text(label,k.y+20,8.5)]:text(label.length>12?label.slice(0,11)+'…':label,k.y+k.h/2,
+      Math.min(label.length>5?7.4:9,(k.w-3)/Math.max(1,label.length*.58))));
    }));
   return h('svg',{class:'keyboard-art',viewBox:'0 0 638 272','aria-hidden':'true'},
    h('defs',{},
@@ -151,7 +152,7 @@ import rxTemplates from './rx-templates.json' with { type: 'json' };
    h('circle',{cx:598,cy:37,r:15.5,fill:'#2b2e33',stroke:'#45494f','stroke-width':.7}),
    [188,198,208].map(y=>h('rect',{x:584,y,width:10,height:3.3,rx:1.6,fill:'#101215',stroke:'#555a60','stroke-width':.7})));
  }
- function LedPreview({config,animate,onKeySelect,selectedSlots=[]}){
+ function LedPreview({config,animate,onKeySelect,selectedSlots=[],labels={}}){
   const canvas=useRef(null),pulses=useRef([]),clock=useRef({id:config.id,elapsed:0});
   function addPulse(x,y){
    const now=performance.now();
@@ -209,13 +210,13 @@ import rxTemplates from './rx-templates.json' with { type: 'json' };
     addPulse((e.clientX-r.left)*638/r.width,(e.clientY-r.top)*272/r.height);
    }},
    h(KeyboardArt),
-   RX_KEYS.map(k=>h('span',{key:k.slot,title:k.name,class:'key'+(selectedSlots.includes(k.slot)?' key-selected':''),
+   RX_KEYS.map(k=>h('span',{key:k.slot,title:labels[k.slot]?k.name+' → '+labels[k.slot]:k.name,class:'key'+(selectedSlots.includes(k.slot)?' key-selected':''),
     role:onKeySelect?'button':undefined,tabIndex:onKeySelect?0:undefined,
     'aria-label':onKeySelect?k.name:undefined,'aria-pressed':onKeySelect?selectedSlots.includes(k.slot):undefined,
     onClick:onKeySelect?()=>onKeySelect(k.slot):undefined,
     onKeyDown:onKeySelect?e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onKeySelect(k.slot)}}:undefined,
     style:{left:k.x/638*100+'%',top:k.y/272*100+'%',width:k.w/638*100+'%',height:k.h/272*100+'%'}})),
    h('canvas',{ref:canvas,width:1276,height:544,class:'led-canvas','aria-hidden':'true'}),
-   h(KeyboardArt,{legends:true}));
+   h(KeyboardArt,{legends:true,labels}));
  }
  export default LedPreview;

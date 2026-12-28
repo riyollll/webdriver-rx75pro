@@ -61,6 +61,7 @@ const { h } = RxI18n;
   useEffect(()=>{document.documentElement.lang=lang},[lang]);
   const [section,setSection]=useState('lighting'),[selected,setSelected]=useState(null);
   const [zoom,setZoom]=useState(false);
+  const [keyLayer,setKeyLayer]=useState(0);
   const [paintSlots,setPaintSlots]=useState([]),[keyRead,setKeyRead]=useState({}),[readingKeys,setReadingKeys]=useState(false);
   const [state,setState]=useState('idle'),[message,setMessage]=useState('Hubungkan keyboard untuk membaca pengaturan.');
   const [name,setName]=useState(''),[config,setConfig]=useState(()=>normalizeLight(ws.active.lighting));
@@ -81,7 +82,7 @@ const { h } = RxI18n;
     previousLight.current=config.id===104?previousLight.current:config;
     setConfig({...config,id:104,keyColors:{...ws.active.keyColors}});
    }
-   setSelected(null);setPaintSlots([]);setSection(next);setNotice('');
+   setSelected(null);setPaintSlots([]);setKeyLayer(0);setSection(next);setNotice('');
   }
   function lightFromTools(value){
    const next=typeof value==='function'?value(config):value;
@@ -249,25 +250,25 @@ const { h } = RxI18n;
     {...config,id,cycle:[3,6,11,16,18,101,102,103].includes(id)||softwareEffects.some(e=>e.id===id)})));
    setNotice('');
   }
-  async function save(){
-   if(lock.current||!session.current||!confirmed.current||config.id<0||isCreative(config.id))return;
+  async function save(target){
+   if(lock.current||!session.current||!confirmed.current||target.id<0||isCreative(target.id))return;
    lock.current=true;setState('saving');setNotice('Menyimpan dan memeriksa hasil…');
    try{
     const s=session.current,old=blocks.current;
     const page=await s.read(0x44),pal=await s.read(0x49);
     if(!marker(page)||pal.length!==490||!same(tail(pal),tail(old.palette)))throw Error('Identitas atau format perangkat berubah. Hubungkan kembali.');
-    const next=[...page],colors=[...pal];next[10]=config.id;
+    const next=[...page],colors=[...pal];next[10]=target.id;
     // Leave the current mode byte alone for built-in effects. Exit per-key
     // lighting only when switching away from that mode.
     if(page[10]===32||page[9]===1)next[9]=0;
-    if(config.id>0&&config.id<=18){
-     const at=0x3a+2*(config.id-1);let slot=fixedPalette.has(config.id)?page[at+1]&15:7;
-     if(!config.cycle&&!fixedPalette.has(config.id)){
-      const rgb=rgbOf(config.color);slot=paletteSlot(pal,config.id,rgb,page[at+1]&15);
-      const offset=(config.id-1)*21+slot*3;
+    if(target.id>0&&target.id<=18){
+     const at=0x3a+2*(target.id-1);let slot=fixedPalette.has(target.id)?page[at+1]&15:7;
+     if(!target.cycle&&!fixedPalette.has(target.id)){
+      const rgb=rgbOf(target.color);slot=paletteSlot(pal,target.id,rgb,page[at+1]&15);
+      const offset=(target.id-1)*21+slot*3;
       if(!same(pal.slice(offset,offset+3),rgb))colors.splice(offset,3,...rgb);
      }
-     next[at]=Number(config.brightness);next[at+1]=(Number(config.speed)<<4)|slot;
+     next[at]=Number(target.brightness);next[at+1]=(Number(target.speed)<<4)|slot;
     }
     if(!same(colors,pal)){
      await s.write(0x09,colors);
@@ -399,6 +400,8 @@ const { h } = RxI18n;
        h('label',{class:'check'},h('input',{type:'checkbox',checked:animate,
         onChange:e=>setAnimate(e.currentTarget.checked)}),'Animasi'))),
      h('div',{class:'preview-stage '+(zoom?'zoomed':'')},h(RxLedPreview,{config,animate,
+      labels:section==='keys'?Object.fromEntries(Object.entries(ws.active.layers[keyLayer]).map(([slot,action])=>
+       [slot,RxStudio.describeAction(action,ws.active)])):undefined,
       onKeySelect:section==='keys'?setSelected:section==='colors'?k=>setPaintSlots(a=>a.includes(k)?a.filter(x=>x!==k):[...a,k]):null,
       selectedSlots:section==='colors'?paintSlots:selected===null?[]:[selected]})),
      section==='lighting'&&h('p',{class:'previewhint'},'Perubahan terlihat langsung di sini.'),
@@ -422,7 +425,7 @@ const { h } = RxI18n;
        connected?'Simpan saat pengaturan sudah sesuai.':'Hubungkan keyboard untuk menyimpan efek bawaan.')),
       button('Simpan ke profil aktif',()=>{ws.patch(p=>({...p,lighting:{...config}}));setNotice('Pratinjau disimpan ke profil lokal.')},
        {disabled:busy||config.id<0}),
-      button('Simpan ke keyboard',save,{class:'primary',disabled:!connected||state==='saving'||config.id<0||isCreative(config.id)}))),
+      button('Simpan ke keyboard',()=>save(config),{class:'primary',disabled:!connected||state==='saving'||config.id<0||isCreative(config.id)}))),
     section==='lighting'&&h('details',{class:'panel quick-presets'},h('summary',{},'Preset cepat di browser'),
      h('div',{class:'actions wrap'},h('input',{placeholder:'Nama preset',value:presetName,
       onInput:e=>setPresetName(e.currentTarget.value)}),button('Simpan preset',addPreset)),
@@ -430,6 +433,8 @@ const { h } = RxI18n;
       {key:i,disabled:state==='saving'})))),
     section!=='lighting'&&h('fieldset',{class:'toolset',disabled:readingKeys||state==='saving'},
      h(RxStudio.Tools,{key:section,section,ws,config,onLight:lightFromTools,
+      onLayerChange:setKeyLayer,
+      onApplyLighting:target=>{setConfig(normalizeLight(target));save(normalizeLight(target))},
       selected,onSelected:setSelected,paintSlots,onPaintSlots:setPaintSlots,
       onReadKeys:readKeys,onExportKeys:exportKeys,onReadColors:readColors,onSaveColors:saveColors,
       onReadPower:readPower,onSavePower:savePower,keyRead,readingKeys,deviceInfo:diagnostic,connected})),
