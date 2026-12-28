@@ -30,6 +30,14 @@ Hasil build berada di `dist/`. Sajikan isi direktori tersebut melalui hosting HT
 - `src/styles.css` berisi gaya antarmuka.
 - `tests/` berisi pengujian interaksi Preact.
 
+## Fitur dan batas perangkat
+
+- Pratinjau mencakup efek bawaan dan pola lokal dari susunan ET/Cartoon RX75.
+- Editor lokal mendukung warna per tombol, grup, kombinasi tombol, tiga layer, lima slot game, folder macro, pengulangan, gerakan mouse, dan impor/ekspor JSON.
+- Profil dapat disimpan tanpa keyboard. Build produksi menyediakan PWA dan cache offline setelah kunjungan pertama.
+- Pengiriman efek kreatif, remap, macro, slot game, dan reset pabrik ke perangkat belum tersedia. Format penulisan untuk fitur tersebut belum terverifikasi pada RX75 Pro. Arah pratinjau juga belum dikirim ke perangkat.
+- Pembacaan firmware dan kesetaraan animasi 1:1 masih memerlukan verifikasi perangkat. Pengaturan daya dan warna per tombol bersifat eksperimental.
+
 ## Hosting
 
 Untuk GitHub Pages, gunakan hasil `pnpm build` sebagai artefak publikasi. Source `index.html` adalah entry Vite dan memerlukan proses build untuk hosting statis.

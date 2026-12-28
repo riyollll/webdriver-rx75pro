@@ -1,6 +1,14 @@
 import { h as preactH } from 'preact';
 
  const en={
+  'Pola RX ET / Cartoon':'RX ET / Cartoon patterns','Kombinasi tombol':'Key combination',
+  'Folder utama':'Root folder','Nama folder':'Folder name','Buat folder / subfolder':'Create folder / subfolder',
+  'Hapus folder':'Delete folder','Folder ':'Folder ','Pengulangan ':'Repeat ',
+  'Jumlah siklus':'Cycle count','Sampai tombol dilepas':'Until key released','Sampai tombol lain ditekan':'Until another key is pressed',
+  'Gerak mouse':'Mouse movement','Sisipkan':'Insert','Impor macro':'Import macro','Ekspor macro':'Export macro',
+  'Simpan ke profil aktif':'Save to active profile','Pratinjau disimpan ke profil lokal.':'Preview saved to the local profile.',
+  'Tutup jendela':'Close window','Kunci komputer':'Lock computer','Jalankan':'Run','Tampilkan desktop':'Show desktop',
+  'Perbesar':'Zoom in','Perkecil':'Zoom out','Urungkan':'Undo','Simpan':'Save','Kunci Win':'Lock Win','Kunci keyboard':'Lock keyboard',
   'Warna bawaan efek':'Built-in effect colors','Palet pelangi bawaan':'Built-in rainbow palette',
   'Warna per tombol':'Per-key colors','Pilihan warna':'Color choices',
   'Baca warna perangkat':'Read device colors','Simpan warna ke keyboard':'Save colors to keyboard',

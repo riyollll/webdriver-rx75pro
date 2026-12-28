@@ -1,6 +1,7 @@
 import { h } from 'preact';
 import { useRef, useEffect } from 'preact/hooks';
 import { RX_KEYS } from './keyboard-keys.js';
+import rxTemplates from './rx-templates.json' with { type: 'json' };
 
  
  const rgb=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16));
@@ -21,6 +22,7 @@ import { RX_KEYS } from './keyboard-keys.js';
    .forEach(k=>snakeOrder.set(k.slot,snakeOrder.size));
  });
  const wrap=(v,n)=>((v%n)+n)%n;
+ const templates=new Map(rxTemplates.map(t=>[t.id,t.frames.map(f=>({...f,keys:new Set(f.slots)}))]));
  function lightAt(k,i,t,cfg,pulses){
   const px=k.x+k.w/2,py=k.y+k.h/2;
   let x=px,y=py;
@@ -29,6 +31,14 @@ import { RX_KEYS } from './keyboard-keys.js';
    const old=x;x=(cfg.direction==='up'?272-y:y)*638/272;y=old*272/638;
   }
   const phase=t*(.4+cfg.speed*.42);
+  const frames=templates.get(cfg.id);
+  if(frames?.length){
+   const tick=Math.floor(phase*4),index=wrap(cfg.direction==='left'? -tick:tick,frames.length);
+   const frame=frames[index];
+   if(!frame.keys.has(k.slot))return [[0,0,0],0];
+   const color=cfg.cycle?(frame.color?rgb(frame.color):spectrum(index*360/frames.length)):rgb(cfg.color);
+   return [color,1];
+  }
   let a=1,hue=null;
   switch(cfg.id){
    case 104:{

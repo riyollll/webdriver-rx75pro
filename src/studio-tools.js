@@ -15,13 +15,22 @@ const { h } = RxI18n;
   ...Array.from({length:10},(_,i)=>'Digit'+i),...Array.from({length:12},(_,i)=>'F'+(i+1)),
   'Backquote','Minus','Equal','BracketLeft','BracketRight','Backslash','Semicolon','Quote','Comma','Period','Slash',
   'MediaPlayPause','MediaTrackNext','MediaTrackPrevious','AudioVolumeUp','AudioVolumeDown','AudioVolumeMute',
-  'MouseLeft','MouseRight','MouseMiddle','WheelUp','WheelDown','SystemSleep','Disable'];
+  'MouseLeft','MouseRight','MouseMiddle','MouseForward','MouseBack','MouseDoubleClick','WheelUp','WheelDown',
+  'ScreenBrightnessUp','ScreenBrightnessDown','SystemSleep','Disable'];
+ const commands={close:'Tutup jendela',lock:'Kunci komputer',run:'Jalankan',desktop:'Tampilkan desktop',
+  zoomIn:'Perbesar',zoomOut:'Perkecil',taskManager:'Task Manager',undo:'Urungkan',save:'Simpan',
+  winLock:'Kunci Win',keyboardLock:'Kunci keyboard'};
+ const modifiers=['ControlLeft','ControlRight','ShiftLeft','ShiftRight','AltLeft','AltRight','MetaLeft','MetaRight'];
+ const validAction=v=>codes.has(v)||typeof v==='string'&&(
+  v.startsWith('macro:')||v.startsWith('command:')&&Object.hasOwn(commands,v.slice(8))||
+  v.startsWith('combo:')&&v.slice(6).split('+').length>=2&&v.slice(6).split('+').every(k=>codes.has(k)));
  const codes=new Set(keyCodes),validColor=c=>typeof c==='string'&&/^#[\da-f]{6}$/i.test(c);
  const friendly=k=>({Escape:'Esc',ArrowUp:'Panah atas',ArrowDown:'Panah bawah',ArrowLeft:'Panah kiri',
   ArrowRight:'Panah kanan',ShiftLeft:'Shift kiri',ShiftRight:'Shift kanan',ControlLeft:'Ctrl kiri',
   ControlRight:'Ctrl kanan',AltLeft:'Alt kiri',AltRight:'Alt kanan',Disable:'Nonaktifkan tombol'}[k]||
   k.replace(/^Key(?=[A-Z]$)/,'').replace(/^Digit(?=\d$)/,''));
- const validLight=c=>c&&([0,...Array.from({length:18},(_,i)=>i+1),101,102,103,104].includes(c.id))&&
+ const validLight=c=>c&&([0,...Array.from({length:18},(_,i)=>i+1),101,102,103,104,
+  ...Array.from({length:10},(_,i)=>201+i)].includes(c.id))&&
   [c.brightness,c.speed].every(n=>Number.isInteger(n)&&n>=0&&n<=4)&&typeof c.cycle==='boolean'&&validColor(c.color);
  function cleanLight(c){
   if(!validLight(c))return {...defaultLight};
@@ -30,22 +39,29 @@ const { h } = RxI18n;
   return {...c,keyColors,direction:['right','left','up','down'].includes(c.direction)?c.direction:'right'};
  }
  function makeProfile(name='Profil 1'){
-  return {id:uid(),name,lighting:{...defaultLight},layers:[{},{},{}],macros:[],groups:[],
+  return {id:uid(),name,lighting:{...defaultLight},layers:[{},{},{}],macros:[],macroFolders:[],groups:[],
    power:{sleep:180,debounce:2,winLock:false},keyColors:{}};
  }
  function cleanProfile(p){
   if(!p||typeof p!=='object')throw Error('Profil tidak valid');
   const out=makeProfile(String(p.name||'Profil').slice(0,60));out.id=String(p.id||uid()).slice(0,80);
   out.lighting=cleanLight(p.lighting);
+  out.macroFolders=[...new Set((Array.isArray(p.macroFolders)?p.macroFolders:[]).filter(x=>typeof x==='string'&&x.trim())
+   .map(x=>x.trim().slice(0,60)))].slice(0,100);
   out.macros=(Array.isArray(p.macros)?p.macros:[]).slice(0,100).filter(m=>m&&typeof m.id==='string').map(m=>({
-   id:m.id.slice(0,80),name:String(m.name||'Macro').slice(0,60),cycles:Math.max(1,Math.min(99,Math.floor(+m.cycles||1))),
-   events:(Array.isArray(m.events)?m.events:[]).slice(0,512).filter(e=>e&&codes.has(e.code)&&['down','up'].includes(e.action))
-    .map(e=>({code:e.code,action:e.action,delay:Math.max(0,Math.min(60000,Math.floor(+e.delay||0)))}))
+   id:m.id.slice(0,80),name:String(m.name||'Macro').slice(0,60),folder:String(m.folder||'').slice(0,60),
+   repeat:['count','release','any'].includes(m.repeat)?m.repeat:'count',cycles:Math.max(1,Math.min(99,Math.floor(+m.cycles||1))),
+   events:(Array.isArray(m.events)?m.events:[]).slice(0,512).filter(e=>e&&
+    (codes.has(e.code)&&['down','up'].includes(e.action)||e.action==='move'))
+    .map(e=>({code:e.action==='move'?'MouseMove':e.code,action:e.action,
+     ...(e.action==='move'?{x:Math.max(-32767,Math.min(32767,Math.trunc(+e.x||0))),y:Math.max(-32767,Math.min(32767,Math.trunc(+e.y||0)))}:{}),
+     delay:Math.max(0,Math.min(60000,Math.floor(+e.delay||0)))}))
   }));
+  out.macroFolders=[...new Set([...out.macroFolders,...out.macros.map(m=>m.folder).filter(Boolean)])].slice(0,100);
   const macroIds=new Set(out.macros.map(m=>m.id));
   out.layers=[0,1,2].map(i=>{
    const layer={};for(const [k,v] of Object.entries(p.layers?.[i]||{}))
-    if(/^\d+$/.test(k)&&+k<126&&(codes.has(v)||typeof v==='string'&&v.startsWith('macro:')&&macroIds.has(v.slice(6))))layer[k]=v;
+    if(/^\d+$/.test(k)&&+k<126&&validAction(v)&&(!v.startsWith('macro:')||macroIds.has(v.slice(6))))layer[k]=v;
    return layer;
   });
   out.groups=(Array.isArray(p.groups)?p.groups:[]).slice(0,50).filter(g=>g&&validColor(g.color)).map(g=>({
@@ -85,14 +101,24 @@ const { h } = RxI18n;
   onReadKeys,onExportKeys,keyRead,readingKeys,onReadColors,onSaveColors,onReadPower,onSavePower,deviceInfo,connected}){
   const {data,setData,active:p,patch}=ws;
   const [layer,setLayer]=useState(0),[action,setAction]=useState('default');
+  const [combo,setCombo]=useState(false),[mods,setMods]=useState([]),[comboKey,setComboKey]=useState('KeyA');
   const [actionFilter,setActionFilter]=useState('');
   const [label,setLabel]=useState(''),[error,setError]=useState(''),[macroId,setMacroId]=useState('');
+  const [folder,setFolder]=useState(''),[folderName,setFolderName]=useState('');
   const [recording,setRecording]=useState(false);
   const [playing,setPlaying]=useState(false),[step,setStep]=useState('');
   const [paintColor,setPaintColor]=useState('#ff5017'),[groupName,setGroupName]=useState('');
-  const last=useRef(0),file=useRef(null),timer=useRef(null);
+  const last=useRef(0),file=useRef(null),macroFile=useRef(null),timer=useRef(null);
   useEffect(()=>()=>clearTimeout(timer.current),[]);
   useEffect(()=>{setRecording(false);setError('')},[section]);
+  useEffect(()=>{
+   const value=p.layers[layer]?.[slot]||'default';
+   if(value.startsWith('combo:')){
+    const keys=value.slice(6).split('+');setCombo(true);setMods(keys.filter(k=>modifiers.includes(k)));
+    setComboKey(keys.find(k=>!modifiers.includes(k))||'KeyA');setAction('default');
+   }else{setCombo(false);setAction(value)}
+   setActionFilter('');
+  },[slot,layer,p.id]);
   const change=(field,value)=>patch(p=>({...p,[field]:value}));
   const chooseProfile=id=>{
    const next=data.profiles.find(p=>p.id===id);if(!next)return;
@@ -133,16 +159,42 @@ const { h } = RxI18n;
   }
   function assign(){
    if(slot===null)return;
-   patch(q=>{if(action==='default')delete q.layers[layer][slot];else q.layers[layer][slot]=action;return q});
+   const value=combo&&mods.length?'combo:'+ [...mods,comboKey].join('+'):action;
+   patch(q=>{if(value==='default')delete q.layers[layer][slot];else q.layers[layer][slot]=value;return q});
   }
   function addMacro(){
    const name=label.trim();if(!name)return;
    if(p.macros.length>=100){setError('Batas macro lokal tercapai.');return}
    stopPreview();setRecording(false);last.current=0;
-   const m={id:uid(),name:name.slice(0,60),cycles:1,events:[]};
+   const m={id:uid(),name:name.slice(0,60),folder,repeat:'count',cycles:1,events:[]};
    patch(q=>{q.macros.push(m);return q});setMacroId(m.id);setLabel('');
   }
+  async function importMacro(e){
+   const f=e.currentTarget.files?.[0];if(!f)return;
+   try{
+    if(p.macros.length>=100)throw Error('Batas macro lokal tercapai.');
+    if(f.size>2000000)throw Error('Berkas terlalu besar');
+    const raw=JSON.parse(await f.text());if(raw.schema!=='rx-macro/1'||!raw.macro)throw Error('Format macro tidak cocok');
+    const id=uid(),m=cleanProfile({macros:[{...raw.macro,id,folder}]}).macros[0];
+    patch(q=>{q.macros.push(m);return q});stopPreview();setRecording(false);setMacroId(id);setError('');
+   }catch(e){setError(e.message)}finally{if(macroFile.current)macroFile.current.value=''}
+  }
   const macro=p.macros.find(m=>m.id===macroId);
+  function createFolder(){
+   const name=folderName.trim().replace(/[\\/]/g,' ').slice(0,60);if(!name)return;
+   const next=folder?folder+'/'+name:name;
+   if(next.length>60){setError('Nama jalur folder maksimal 60 karakter.');return}
+   if((p.macroFolders||[]).includes(next)){setError('Folder sudah ada.');return}
+   if((p.macroFolders||[]).length>=100){setError('Batas 100 folder lokal tercapai.');return}
+   patch(q=>{q.macroFolders=[...(q.macroFolders||[]),next];return q});
+   setFolder(next);setFolderName('');setMacroId('');setError('');
+  }
+  function removeFolder(){
+   if(!folder||!confirm('Hapus folder ini? Macro dipindahkan ke folder utama.'))return;
+   patch(q=>{q.macroFolders=(q.macroFolders||[]).filter(f=>f!==folder&&!f.startsWith(folder+'/'));
+    q.macros.forEach(m=>{if(m.folder===folder||m.folder?.startsWith(folder+'/'))m.folder=''});return q});
+   setFolder('');setMacroId('');stopPreview();setRecording(false);
+  }
   function editMacro(fn){patch(q=>{const m=q.macros.find(m=>m.id===macroId);if(m)fn(m);return q})}
   function recordEvent(e,kind){
    if(!recording||!macro)return;
@@ -158,7 +210,7 @@ const { h } = RxI18n;
    if(!macro?.events.length)return;
    if(playing){stopPreview();return}
    setRecording(false);setPlaying(true);
-   const events=clone(macro.events),cycles=macro.cycles;let i=0,cycle=0;
+   const events=clone(macro.events),cycles=macro.repeat==='count'||!macro.repeat?macro.cycles:1;let i=0,cycle=0;
    function advance(){
     if(cycle>=cycles){setPlaying(false);return}
     const ev=events[i];
@@ -198,10 +250,11 @@ const { h } = RxI18n;
    const query=actionFilter.toLowerCase();
    const options=[['default','Fungsi bawaan'],
     ...keyCodes.filter(k=>(k+' '+friendly(k)).toLowerCase().includes(query)).map(k=>[k,friendly(k)]),
+    ...Object.entries(commands).filter(([k,n])=>(k+' '+n).toLowerCase().includes(query)).map(([k,n])=>['command:'+k,n]),
     ...p.macros.filter(m=>m.name.toLowerCase().includes(query)).map(m=>['macro:'+m.id,'Macro · '+m.name])];
    return h('section',{class:'panel'},
    h('h2',{},'Tombol dan layer'),note('Editor profil lokal. Pilih tombol pada gambar keyboard.'),
-   h('div',{class:'actions wrap'},btn('Baca layer perangkat',()=>onReadKeys(layer),{disabled:readingKeys||layer===2}),
+   h('div',{class:'actions wrap'},btn('Baca layer perangkat',()=>onReadKeys(layer),{disabled:!connected||readingKeys}),
     btn('Ekspor cadangan layer',()=>onExportKeys(layer),{disabled:!keyRead[layer]})),
    h('div',{class:'actions wrap'},['Default','FN1','FN2'].map((n,i)=>btn(n,()=>{setLayer(i);setSlot(null)},
     {class:i===layer?'selected':''}))),
@@ -210,25 +263,40 @@ const { h } = RxI18n;
    h('div',{class:'actions wrap'},
     h('label',{class:'input-field'},'Cari fungsi tombol',h('input',{type:'search',placeholder:'Contoh: Enter, volume',
      value:actionFilter,onInput:e=>{setActionFilter(e.currentTarget.value);setAction('default')}})),
-    h('label',{class:'input-field'},'Fungsi tombol',select(action,setAction,options)),
-    btn('Terapkan ke profil',assign,{class:'primary',disabled:slot===null})),
+    h('label',{class:'check'},h('input',{type:'checkbox',checked:combo,onChange:e=>setCombo(e.currentTarget.checked)}),'Kombinasi tombol'),
+    combo?h('div',{class:'actions wrap'},modifiers.map(m=>h('label',{class:'check',key:m},h('input',{type:'checkbox',
+     checked:mods.includes(m),onChange:e=>{const checked=e.currentTarget.checked;setMods(a=>checked?[...a,m]:a.filter(x=>x!==m))}}),friendly(m))),
+     select(comboKey,setComboKey,keyCodes.filter(k=>!modifiers.includes(k)).map(k=>[k,friendly(k)]))):
+     h('label',{class:'input-field'},'Fungsi tombol',select(action,setAction,options)),
+    btn('Terapkan ke profil',assign,{class:'primary',disabled:slot===null||combo&&!mods.length})),
    h('div',{class:'mapping-list'},Object.entries(p.layers[layer]).map(([k,v])=>
     h('div',{key:k},(RX_KEYS.find(x=>x.slot===+k)?.name||k)+' → '+(v.startsWith('macro:')?
-     'Macro · '+(p.macros.find(m=>m.id===v.slice(6))?.name||'?'):v),
+     'Macro · '+(p.macros.find(m=>m.id===v.slice(6))?.name||'?'):v.startsWith('combo:')?
+      v.slice(6).split('+').map(friendly).join(' + '):v.startsWith('command:')?commands[v.slice(8)]||v:friendly(v)),
      btn('Hapus',()=>patch(q=>{delete q.layers[layer][k];return q}))))));
   }
   if(section==='macros')return h('section',{class:'panel'},h('h2',{},'Macro'),
    note('Macro disimpan dalam profil lokal. Pengiriman macro ke keyboard belum tersedia.'),
    error&&h('p',{class:'warning'},error),
+   h('div',{class:'actions wrap'},select(folder,v=>{setFolder(v);setMacroId('');stopPreview();setRecording(false)},
+    [['','Folder utama'],...(p.macroFolders||[]).map(f=>[f,f])]),
+    h('input',{placeholder:'Nama folder',value:folderName,onInput:e=>setFolderName(e.currentTarget.value)}),
+    btn('Buat folder / subfolder',createFolder),btn('Hapus folder',removeFolder,{disabled:!folder})),
    h('div',{class:'actions wrap'},h('input',{placeholder:'Nama macro',value:label,onInput:e=>setLabel(e.currentTarget.value)}),
-    btn('Buat macro',addMacro)),
+    btn('Buat macro',addMacro),btn('Impor macro',()=>macroFile.current?.click()),
+    h('input',{ref:macroFile,type:'file',accept:'.json,application/json',hidden:true,onChange:importMacro})),
    select(macroId,id=>{stopPreview();setRecording(false);last.current=0;setMacroId(id)},
-    [['','Pilih macro'],...p.macros.map(m=>[m.id,m.name])]),
+    [['','Pilih macro'],...p.macros.filter(m=>(m.folder||'')===folder).map(m=>[m.id,m.name])]),
    macro&&h('div',{class:'macro-editor'},
+    btn('Ekspor macro',()=>download({schema:'rx-macro/1',macro},'rx-macro.json')),
     h('label',{},'Nama ',h('input',{value:macro.name,onInput:e=>{
      const value=e.currentTarget.value.slice(0,60);editMacro(m=>m.name=value);
     }})),
-    h('label',{},'Siklus ',h('input',{type:'number',min:1,max:99,value:macro.cycles,
+    h('label',{},'Folder ',select(macro.folder||'',v=>{editMacro(m=>m.folder=v);setFolder(v)},
+     [['','Folder utama'],...(p.macroFolders||[]).map(f=>[f,f])])),
+    h('label',{},'Pengulangan ',select(macro.repeat||'count',v=>editMacro(m=>m.repeat=v),
+     [['count','Jumlah siklus'],['release','Sampai tombol dilepas'],['any','Sampai tombol lain ditekan']])),
+    h('label',{},'Siklus ',h('input',{type:'number',min:1,max:99,value:macro.cycles,disabled:!!macro.repeat&&macro.repeat!=='count',
      onInput:e=>{const value=Math.max(1,Math.min(99,+e.currentTarget.value||1));editMacro(m=>m.cycles=value)}})),
     btn(recording?'Berhenti merekam':'Rekam tombol',()=>{stopPreview();setRecording(!recording);last.current=0}),
     btn(playing?'Hentikan pratinjau':'Pratinjau macro',previewMacro,{disabled:!macro.events.length}),
@@ -236,11 +304,15 @@ const { h } = RxI18n;
     h('div',{class:'recordpad',tabIndex:0,onKeyDown:e=>recordEvent(e,'down'),onKeyUp:e=>recordEvent(e,'up')},
      recording?'Fokus di sini lalu tekan tombol untuk merekam.':'Area rekaman tombol'),
     macro.events.map((ev,i)=>h('div',{class:'eventrow',key:i},
-     select(ev.code,v=>editMacro(m=>m.events[i].code=v),keyCodes.map(k=>[k,k])),
-     select(ev.action,v=>editMacro(m=>m.events[i].action=v),[['down','Tekan'],['up','Lepas']]),
+     ev.action==='move'?['x','y'].map(axis=>h('label',{key:axis},axis,h('input',{type:'number',min:-32767,max:32767,
+      value:ev[axis]||0,onInput:e=>{const n=Math.max(-32767,Math.min(32767,Math.trunc(+e.currentTarget.value||0)));editMacro(m=>m.events[i][axis]=n)}}))):
+      select(ev.code,v=>editMacro(m=>m.events[i].code=v),keyCodes.map(k=>[k,k])),
+     select(ev.action,v=>editMacro(m=>{const item=m.events[i];item.action=v;if(v==='move'){item.code='MouseMove';item.x=0;item.y=0}
+      else if(item.code==='MouseMove')item.code='KeyA'}),[['down','Tekan'],['up','Lepas'],['move','Gerak mouse']]),
      h('input',{type:'number',min:0,max:60000,value:ev.delay,
       onInput:e=>{const value=Math.max(0,Math.min(60000,+e.currentTarget.value||0));editMacro(m=>m.events[i].delay=value)}}),
-     'ms',btn('×',()=>editMacro(m=>m.events.splice(i,1))))),
+     'ms',btn('Sisipkan',()=>editMacro(m=>{if(m.events.length<512)m.events.splice(i,0,{code:'KeyA',action:'down',delay:100})})),
+     btn('×',()=>editMacro(m=>m.events.splice(i,1))))),
     btn('Tambah langkah',()=>editMacro(m=>{if(m.events.length<512)m.events.push({code:'KeyA',action:'down',delay:100})})),
     btn('Hapus macro',()=>{patch(q=>{q.macros=q.macros.filter(m=>m.id!==macroId);
      q.layers=q.layers.map(l=>Object.fromEntries(Object.entries(l).filter(([,v])=>v!=='macro:'+macroId)));return q});

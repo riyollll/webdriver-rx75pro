@@ -3,6 +3,7 @@ import { RxStudio } from './studio-tools.js';
 import RxProtocol from './rx-protocol.js';
 import RxLedPreview from './led-preview.js';
 import { RX_KEYS } from './keyboard-keys.js';
+import rxTemplates from './rx-templates.json' with { type: 'json' };
 import { useState, useRef, useEffect } from 'preact/hooks';
 const { h } = RxI18n;
 
@@ -13,7 +14,8 @@ const { h } = RxI18n;
   'Riak','Bintang','Bayangan','Ular retro','Aliran neon','Reaksi','Gelombang sinus',
   'Pemindaian','Kincir','Air terjun warna','Mekar','Badai berputar'];
  const creative=[{id:101,name:'Aurora mengalir'},{id:102,name:'Hujan digital'},{id:103,name:'Gelombang silang'}];
- const isCreative=id=>id===104||creative.some(e=>e.id===id);
+ const softwareEffects=rxTemplates.map(({id,name})=>({id,name}));
+ const isCreative=id=>id===104||creative.some(e=>e.id===id)||softwareEffects.some(e=>e.id===id);
  // RX75 KB.ini marks these effects with color=0. Their palette is built in.
  const fixedPalette=new Set([3,15,16,17]);
  const normalizeLight=c=>fixedPalette.has(c.id)?{...c,cycle:true}:c;
@@ -244,7 +246,7 @@ const { h } = RxI18n;
    const b=blocks.current;
    const draft=effectDrafts.current.get(id);
    setConfig(normalizeLight(draft||(b&&!isCreative(id)?readConfig(b.page,b.palette,id):
-    {...config,id,cycle:[3,6,11,16,18,101,102,103].includes(id)})));
+    {...config,id,cycle:[3,6,11,16,18,101,102,103].includes(id)||softwareEffects.some(e=>e.id===id)})));
    setNotice('');
   }
   async function save(){
@@ -410,12 +412,16 @@ const { h } = RxI18n;
      ].map(([id,n,d])=>effectCard(id,n,d))),
      h('h3',{class:'creative-title'},'Efek kreatif'),
      h('div',{class:'effect-grid'},creative.map(e=>effectCard(e.id,e.name,'Pratinjau browser'))),
+     h('h3',{class:'creative-title'},'Pola RX ET / Cartoon'),
+     h('div',{class:'effect-grid'},softwareEffects.map(e=>effectCard(e.id,e.name,'Pratinjau browser'))),
      h('details',{class:'more-effects'},h('summary',{},'Semua efek bawaan'),
       h('div',{class:'effect-grid'},[0,...Array.from({length:15},(_,i)=>i+4)].map(id=>
        effectCard(id,id?effects[id-1]:'Mati','')))),
      h('div',{class:'save-bar'},h('p',{class:'notice',role:'status'},notice||
       (isCreative(config.id)?'Efek kreatif hanya tersedia di pratinjau browser.':
        connected?'Simpan saat pengaturan sudah sesuai.':'Hubungkan keyboard untuk menyimpan efek bawaan.')),
+      button('Simpan ke profil aktif',()=>{ws.patch(p=>({...p,lighting:{...config}}));setNotice('Pratinjau disimpan ke profil lokal.')},
+       {disabled:busy||config.id<0}),
       button('Simpan ke keyboard',save,{class:'primary',disabled:!connected||state==='saving'||config.id<0||isCreative(config.id)}))),
     section==='lighting'&&h('details',{class:'panel quick-presets'},h('summary',{},'Preset cepat di browser'),
      h('div',{class:'actions wrap'},h('input',{placeholder:'Nama preset',value:presetName,
